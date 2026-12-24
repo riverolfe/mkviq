@@ -1,0 +1,9 @@
+/target
+mkviq.cert
+mkviq.key
+bench/*.json
+bench/*.log
+bench/m.txt
+bench/paced.mkv
+bench/cap.mkv
+bench/__pycache__/
