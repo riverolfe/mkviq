@@ -1249,9 +1249,10 @@ const ctx = canvas.getContext('2d');
 const audioSel = $('audio'), pauseBtn = $('pause'), ctrls = $('ctrls');
 const draw = f => ctx.drawImage(f.canvas, 0, 0, canvas.width, canvas.height);
 
-let ac = null, input = null, videoTrack = null, videoSink = null, audioSink = null;
+let ac = null, input = null, videoSink = null, audioSink = null;
 let tracks = []; // decodable audio tracks: {track, label}
 let run = 0;     // bumped to retire old playback loops
+let openGen = 0; // bumped to retire superseded openInput calls
 let origin = 0, t0 = 0, rel = () => 0;
 let paused = false, warn = '';
 
@@ -1268,38 +1269,79 @@ async function trackLabel(t, i) {
 }
 
 async function openInput(prefer) {
-	if (input) input.dispose();
-	input = new Input({ source: new UrlSource(location.pathname + '.mkv'), formats: ALL_FORMATS });
-	videoTrack = await input.getPrimaryVideoTrack();
-	if (!videoTrack) throw new Error('no video track');
-	canvas.width = await videoTrack.getDisplayWidth();
-	canvas.height = await videoTrack.getDisplayHeight();
-	warn = '';
-	if (!(await videoTrack.canDecode())) warn += 'video codec not decodable: ' + await videoTrack.getCodec() + ' ';
-	videoSink = new CanvasSink(videoTrack, { poolSize: 2, fit: 'contain' });
+	const gen = ++openGen;
+	const old = input;
+	input = null;
+	videoSink = null;
+	audioSink = null;
 	tracks = [];
-	for (const t of await input.getAudioTracks()) {
-		if (await t.canDecode()) tracks.push({ track: t, label: await trackLabel(t, tracks.length) });
-		else warn += 'audio codec not decodable: ' + await t.getCodec() + ' ';
-	}
-	audioSel.innerHTML = '';
-	tracks.forEach((a, i) => {
-		const o = document.createElement('option');
-		o.value = i;
-		o.textContent = a.label;
-		audioSel.append(o);
-	});
-	// Hidden when there is nothing to choose; still keeps track 0 selected.
-	audioSel.style.display = tracks.length > 1 ? '' : 'none';
-	let idx = prefer;
-	if (idx == null || idx >= tracks.length) {
-		idx = 0;
-		for (let i = 0; i < tracks.length; i++) {
-			if ((await tracks[i].track.getDisposition()).default) { idx = i; break; }
+	if (old) old.dispose();
+	const next = new Input({ source: new UrlSource(location.pathname + '.mkv'), formats: ALL_FORMATS });
+	const stale = () => {
+		if (gen === openGen) return false;
+		next.dispose();
+		return true;
+	};
+	try {
+		const videoTrack = await next.getPrimaryVideoTrack();
+		if (stale()) return false;
+		let w = '', vs = null;
+		if (videoTrack) {
+			if (await videoTrack.canDecode()) {
+				const width = await videoTrack.getDisplayWidth();
+				const height = await videoTrack.getDisplayHeight();
+				if (stale()) return false;
+				canvas.width = width;
+				canvas.height = height;
+				vs = new CanvasSink(videoTrack, { poolSize: 2, fit: 'contain' });
+			} else {
+				w += 'video codec not decodable: ' + await videoTrack.getCodec() + ' ';
+			}
 		}
+		if (stale()) return false;
+		const list = [];
+		for (const t of await next.getAudioTracks()) {
+			if (stale()) return false;
+			if (await t.canDecode()) list.push({ track: t, label: await trackLabel(t, list.length) });
+			else w += 'audio codec not decodable: ' + await t.getCodec() + ' ';
+		}
+		if (stale()) return false;
+		let idx = prefer;
+		if (idx == null || idx >= list.length) {
+			idx = 0;
+			for (let i = 0; i < list.length; i++) {
+				if ((await list[i].track.getDisposition()).default) { idx = i; break; }
+			}
+		}
+		if (stale()) return false;
+		if (!vs && !list.length) throw new Error('no decodable track' + (w ? ' (' + w.trim() + ')' : ''));
+		input = next;
+		videoSink = vs;
+		warn = w;
+		tracks = list;
+		canvas.style.display = vs ? '' : 'none';
+		audioSel.innerHTML = '';
+		list.forEach((a, i) => {
+			const o = document.createElement('option');
+			o.value = i;
+			o.textContent = a.label;
+			audioSel.append(o);
+		});
+		// Hidden when there is nothing to choose; still keeps track 0 selected.
+		audioSel.style.display = list.length > 1 ? '' : 'none';
+		if (list.length) audioSel.value = idx;
+		audioSink = list[idx] ? new AudioBufferSink(list[idx].track) : null;
+		return true;
+	} catch (e) {
+		if (gen === openGen) {
+			next.dispose();
+			input = null;
+			videoSink = null;
+			audioSink = null;
+			tracks = [];
+		}
+		throw e;
 	}
-	if (tracks.length) audioSel.value = idx;
-	audioSink = tracks[idx] ? new AudioBufferSink(tracks[idx].track) : null;
 }
 
 let audioIter = null;
@@ -1312,21 +1354,37 @@ function stopAudio() {
 }
 
 async function startPlayback() {
+	if (!videoSink && !audioSink) { msg('error: no decodable track'); return; }
 	const my = ++run;
 	stopAudio();
-	await ac.resume();
-	const vIter = videoSink.canvases();
-	const first = await vIter.next();
-	if (first.done) { msg('stream ended'); return; }
-	origin = first.value.timestamp;
-	t0 = ac.currentTime + 0.15;
-	rel = ts => t0 + (ts - origin);
-	draw(first.value);
-	msg(warn ? 'warning: ' + warn : '');
+	let vIter = null, aIter = null, firstAudio = null;
+	try {
+		await ac.resume();
+		if (run !== my) return;
+		if (videoSink) {
+			vIter = videoSink.canvases();
+			const first = await vIter.next();
+			if (run !== my) return;
+			if (first.done) { msg('stream ended'); return; }
+			origin = first.value.timestamp;
+			draw(first.value);
+		} else {
+			// Audio-only: the first decoded buffer establishes the live timeline.
+			aIter = audioSink.buffers();
+			const first = await aIter.next();
+			if (run !== my) return;
+			if (first.done) { msg('stream ended'); return; }
+			origin = first.value.timestamp;
+			firstAudio = first.value;
+		}
+		t0 = ac.currentTime + 0.15;
+		rel = ts => t0 + (ts - origin);
+	} catch (e) { if (run === my) msg('error: ' + e); return; }
+	msg(warn ? 'warning: ' + warn : (videoSink ? '' : 'audio only'));
 	ctrls.style.display = 'flex';
 	paused = false;
 	pauseBtn.textContent = '⏸ Pause';
-	(async () => {
+	if (vIter) (async () => {
 		try {
 			for await (const f of vIter) {
 				if (run !== my) return;
@@ -1340,14 +1398,15 @@ async function startPlayback() {
 		} catch (e) { if (run === my) msg('video: ' + e); }
 	})();
 	if (audioSink) {
-		const iter = audioSink.buffers(Math.max(0, origin - 1));
+		const iter = aIter ?? audioSink.buffers(Math.max(0, origin - 1));
 		audioIter = iter;
 		(async () => {
 			try {
-				for await (const { buffer, timestamp } of iter) {
-					if (run !== my || audioIter !== iter) return;
+				const schedule = async ({ buffer, timestamp }) => {
+					if (run !== my || audioIter !== iter) return false;
+					if (paused) return true;
 					const due = rel(timestamp);
-					if (paused || due + buffer.duration <= ac.currentTime) continue;
+					if (due + buffer.duration <= ac.currentTime) return true;
 					const node = ac.createBufferSource();
 					node.buffer = buffer;
 					node.connect(ac.destination);
@@ -1355,9 +1414,16 @@ async function startPlayback() {
 					else node.start(ac.currentTime, ac.currentTime - due);
 					queued.add(node);
 					node.onended = () => queued.delete(node);
-					while (!paused && run === my && due - ac.currentTime >= 1) await new Promise(r => setTimeout(r, 100));
+					while (!paused && run === my && audioIter === iter && due - ac.currentTime >= 1)
+						await new Promise(r => setTimeout(r, 100));
+					return run === my && audioIter === iter;
+				};
+				if (firstAudio && !(await schedule(firstAudio))) return;
+				for await (const b of iter) {
+					if (!(await schedule(b))) return;
 				}
-			} catch (e) { if (run === my) msg('audio: ' + e); }
+				if (run === my && !vIter) msg('stream ended');
+			} catch (e) { if (run === my && audioIter === iter) msg('audio: ' + e); }
 		})();
 	}
 }
@@ -1385,19 +1451,17 @@ pauseBtn.onclick = () => {
 audioSel.onchange = async () => {
 	if (!ac) return; // not started yet: applied on Play
 	const idx = +audioSel.value;
+	const ticket = ++run;
+	stopAudio();
 	try {
 		// A forward-only stream cannot seek back, so switch by re-joining the
 		// live stream (new GET) and starting the chosen track at the live edge.
-		run++;
-		stopAudio();
-		await openInput(idx);
-		await startPlayback();
-	} catch (e) { msg('error: ' + e); }
+		if (await openInput(idx)) await startPlayback();
+	} catch (e) { if (run === ticket) msg('error: ' + e); }
 };
 
 try {
-	await openInput();
-	msg(warn ? 'warning: ' + warn : 'ready');
+	if (await openInput()) msg(warn ? 'warning: ' + warn : 'ready');
 } catch (e) { msg('error: ' + e); throw e; }
 </script>
 </body>
