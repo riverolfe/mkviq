@@ -1440,12 +1440,31 @@ $('start').onclick = async () => {
 };
 
 pauseBtn.onclick = () => {
-	paused = !paused;
-	pauseBtn.textContent = paused ? '▶ Resume' : '⏸ Pause';
-	if (paused) {
+	if (!paused) {
+		paused = true;
+		pauseBtn.textContent = '▶ Resume';
+		msg('paused');
 		for (const n of queued) { try { n.stop(); } catch (e) {} }
 		queued.clear();
+		return;
 	}
+	// Don't resume the old decoder stream: it may have buffered frames while
+	// paused. Dispose it and rejoin so the relay sends its current GOP snapshot
+	// followed by the live tail.
+	const idx = +audioSel.value;
+	const ticket = ++run;
+	stopAudio();
+	pauseBtn.disabled = true;
+	msg('jumping to live…');
+	(async () => {
+		try {
+			if (await openInput(idx) && run === ticket) await startPlayback();
+		} catch (e) {
+			if (run === ticket) msg('error: ' + e);
+		} finally {
+			pauseBtn.disabled = false;
+		}
+	})();
 };
 
 audioSel.onchange = async () => {
