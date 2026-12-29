@@ -1219,6 +1219,8 @@ const WEB_PLAYER_HTML: &str = r##"<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>mkviq</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
@@ -1232,7 +1234,7 @@ canvas{width:100%;height:100%;object-fit:contain;display:block}
 <body>
 <canvas id="c"></canvas>
 <button id="start">&#9654; Play</button>
-<div id="ctrls"><select id="audio" title="Audio track"></select><button id="pause">&#9208; Pause</button></div>
+<div id="ctrls"><select id="audio" title="Audio track"></select><button id="pause">&#9208; Pause</button><button id="fs" title="Fullscreen">&#x26F6;</button></div>
 <div id="msg">loading&hellip;</div>
 <script type="importmap">
 {"imports":{"mediabunny":"https://cdn.jsdelivr.net/npm/mediabunny@1.66.8/dist/bundles/mediabunny.mjs","@mediabunny/ac3":"https://cdn.jsdelivr.net/npm/@mediabunny/ac3@1.66.8/dist/bundles/mediabunny-ac3.mjs"}}
@@ -1437,6 +1439,20 @@ $('start').onclick = async () => {
 			: new (window.AudioContext || window.webkitAudioContext)();
 		await startPlayback();
 	} catch (e) { msg('error: ' + e); }
+};
+
+const fsBtn = $('fs');
+document.onfullscreenchange = () => {
+	fsBtn.textContent = document.fullscreenElement ? '✕' : '⛶';
+	fsBtn.title = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+};
+if (!document.documentElement.requestFullscreen) fsBtn.style.display = 'none';
+else fsBtn.onclick = async () => {
+	if (document.fullscreenElement) return document.exitFullscreen();
+	try {
+		await document.documentElement.requestFullscreen();
+		screen.orientation?.lock?.('landscape')?.catch?.(() => {});
+	} catch (e) {}
 };
 
 pauseBtn.onclick = () => {
