@@ -5,13 +5,15 @@
 # viewer and player (movies with different Tracks cannot share one stream).
 # mpv is the default player; --vlc selects VLC (forced to --demux avformat:
 # VLC's native mkv demuxer needs a seekable input and fails on stdin pipes).
-# Default playlist: three Movies-folder files with different track layouts,
+# Default playlist: up to three .mkv files from $DEMO_DIR (default ~/Movies),
 # remuxed with -c copy (no transcode) and paced to realtime with -re.
+# Needs ffmpeg/ffprobe and mpv (or vlc) in PATH; VLC_BIN overrides the VLC path.
 set -eo pipefail
 set -m # job control: each background pipeline gets its own process group
 cd "$(dirname "$0")"
 BIN=./target/release/mkviq
 [ -x "$BIN" ] || cargo build --release
+command -v ffmpeg >/dev/null || { echo "ffmpeg not found" >&2; exit 1; }
 
 PLAYER=mpv
 POS=()
@@ -25,18 +27,25 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ ${#POS[@]} -eq 0 ]; then
-  POS=(
-    "$HOME/Movies/500.Miles.2026.1080p.AMZN.WEB-DL.DDP5.1.H.264-CHORTLE.mkv"
-    "$HOME/Movies/Absolutely.Devoted.to.You.2026.1080p.AMZN.WEB-DL.DDP5.1.H.264-Kitsune.mkv"
-    "$HOME/Movies/Downton.Abbey.The.Grand.Finale.2025.720p.MA.WEB-DL.DDP5.1.Atmos.x264-Draken02.mkv"
-  )
+  shopt -s nullglob
+  POS=("${DEMO_DIR:-$HOME/Movies}"/*.mkv)
+  shopt -u nullglob
+  POS=("${POS[@]:0:3}")
+fi
+if [ ${#POS[@]} -eq 0 ]; then
+  echo "usage: ./demo.sh [--mpv|--vlc] [video-file ...]   (or set DEMO_DIR, default ~/Movies)" >&2
+  exit 1
 fi
 for f in "${POS[@]}"; do
   [ -f "$f" ] || { echo "missing file: $f" >&2; exit 1; }
 done
 if [ "$PLAYER" = vlc ]; then
-  VLC_BIN=${VLC_BIN:-/Applications/VLC.app/Contents/MacOS/VLC}
-  [ -x "$VLC_BIN" ] || { echo "VLC not found at $VLC_BIN" >&2; exit 1; }
+  if [ -z "${VLC_BIN:-}" ]; then
+    if command -v vlc >/dev/null; then VLC_BIN=$(command -v vlc)
+    elif [ -x /Applications/VLC.app/Contents/MacOS/VLC ]; then VLC_BIN=/Applications/VLC.app/Contents/MacOS/VLC
+    fi
+  fi
+  [ -n "${VLC_BIN:-}" ] && [ -x "$VLC_BIN" ] || { echo "VLC not found (install vlc in PATH or set VLC_BIN)" >&2; exit 1; }
   echo "Note: VLC's native mkv demuxer needs a seekable input, so stdin pipes use its bundled libavformat demuxer (--demux avformat); it can still glitch ~1s when joining live. Use --mpv (or play a --record file in VLC) if you see it."
   PLAYER_CMD=("$VLC_BIN" --demux avformat - --no-video-title-show)
 else
