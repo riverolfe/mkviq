@@ -3,6 +3,12 @@ name = "mkviq"
 version = "1.0.0"
 edition = "2024"
 license = "MIT"
+description = "Live Matroska over QUIC: a relay that fans out a live .mkv stream to native (mpv) and browser (mediabunny/WebCodecs) viewers, with no transcoding"
+repository = "https://github.com/riverolfe/mkviq"
+readme = "README.md"
+keywords = ["matroska", "quic", "streaming", "video", "live"]
+categories = ["command-line-utilities", "multimedia::video", "network-programming"]
+exclude = ["docs/*-plan.md", "docs/*-notes.md", "bench/jxs"]
 
 [dependencies]
 anyhow = "1"
