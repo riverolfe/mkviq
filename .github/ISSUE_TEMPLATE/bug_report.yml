@@ -1,0 +1,43 @@
+name: Bug report
+description: Something is broken
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: mkviq version
+      description: Output of `mkviq --version`
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS and viewer
+      description: e.g. macOS / mpv, Linux / Chrome, Windows / web-view
+    validations:
+      required: true
+  - type: dropdown
+    id: command
+    attributes:
+      label: Which command is affected?
+      options:
+        - publish
+        - serve
+        - view
+        - web-view
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the command lines (redact your token) and any stderr or console output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
