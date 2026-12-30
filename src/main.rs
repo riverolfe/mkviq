@@ -167,8 +167,6 @@ impl GopBuf {
                 n -= front.len();
                 self.chunks.pop_front();
             } else {
-                // ponytail: partial-chunk copy; cur_start always lands on a chunk
-                // boundary today, so this is only a safety net.
                 self.chunks[0] = Arc::new(front[n..].to_vec());
                 n = 0;
             }
@@ -1527,12 +1525,12 @@ async fn web_view_request(
         let mut bytes = Vec::with_capacity(1024);
         let mut buf = [0u8; 1024];
         loop {
-            if bytes.len() >= HTTP_REQUEST_LIMIT {
-                bail!("HTTP request too large");
-            }
             let n = socket.read(&mut buf).await?;
             if n == 0 {
                 bail!("HTTP request ended early");
+            }
+            if bytes.len() + n > HTTP_REQUEST_LIMIT {
+                bail!("HTTP request too large");
             }
             bytes.extend_from_slice(&buf[..n]);
             if bytes.windows(4).any(|w| w == b"\r\n\r\n") {
