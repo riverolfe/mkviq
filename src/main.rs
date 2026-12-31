@@ -281,11 +281,17 @@ fn transport_config() -> quinn::TransportConfig {
 // clients can pin it (no skip-verify). The serve identity is persisted in
 // CERT_FILE + KEY_FILE and reused across restarts, so pinned viewers keep
 // working after the relay comes back.
+// ring's provider is deprecated upstream for lacking post-quantum key exchange.
+// mkviq keeps it (aws-lc-rs needs a native build step, which complicates
+// cross-compiling) and peers are already pinned to a self-signed cert.
+#[allow(deprecated)]
+fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
 fn build_server_config(cert_der: &[u8], key_der: &[u8]) -> Result<ServerConfig> {
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der.to_vec()));
-    let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
+    let mut tls = rustls::ServerConfig::builder_with_provider(crypto_provider())
     .with_safe_default_protocol_versions()?
     .with_no_client_auth()
     .with_single_cert(vec![CertificateDer::from(cert_der.to_vec())], key)?;
@@ -327,8 +333,7 @@ fn client_config(cert_der: &[u8]) -> Result<ClientConfig> {
     // Pin the relay's self-signed cert as the only trust anchor.
     let mut roots = rustls::RootCertStore::empty();
     roots.add(CertificateDer::from(cert_der.to_vec()))?;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let mut tls = rustls::ClientConfig::builder_with_provider(provider)
+    let mut tls = rustls::ClientConfig::builder_with_provider(crypto_provider())
         .with_safe_default_protocol_versions()?
         .with_root_certificates(roots)
         .with_no_client_auth();
