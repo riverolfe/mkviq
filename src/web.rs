@@ -468,8 +468,9 @@ pub(crate) async fn web_view(
         tokio::spawn(async move {
             match web_view_request(socket, path, addr, cert, room, token, &stream_gen).await {
                 Ok(Some(generation)) => {
-                    // Grace period so a page reload (new stream GET) keeps the helper alive.
-                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    // Grace period: opening the page already probes the stream (and
+                    // ends it), so Play needs time to arrive and keep the helper alive.
+                    tokio::time::sleep(Duration::from_secs(60)).await;
                     if stream_gen.load(Ordering::SeqCst) == generation {
                         eprintln!("web-view: player disconnected, exiting");
                         std::process::exit(0);
