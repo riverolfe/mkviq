@@ -46,12 +46,12 @@ import { Input, ALL_FORMATS, UrlSource, CanvasSink, AudioBufferSink } from 'medi
 import { registerAc3Decoder } from '@mediabunny/ac3';
 // WebCodecs has no AC-3/E-AC-3 (Dolby Digital / DDP); mediabunny's WASM decoder adds it.
 registerAc3Decoder();
-pub(crate) const $ = id => document.getElementById(id);
-pub(crate) const msg = t => $('msg').textContent = t;
-pub(crate) const canvas = $('c');
-pub(crate) const ctx = canvas.getContext('2d');
-pub(crate) const audioSel = $('audio'), pauseBtn = $('pause'), ctrls = $('ctrls');
-pub(crate) const draw = f => ctx.drawImage(f.canvas, 0, 0, canvas.width, canvas.height);
+const $ = id => document.getElementById(id);
+const msg = t => $('msg').textContent = t;
+const canvas = $('c');
+const ctx = canvas.getContext('2d');
+const audioSel = $('audio'), pauseBtn = $('pause'), ctrls = $('ctrls');
+const draw = f => ctx.drawImage(f.canvas, 0, 0, canvas.width, canvas.height);
 
 let ac = null, input = null, videoSink = null, audioSink = null;
 let tracks = []; // decodable audio tracks: {track, label}
@@ -149,7 +149,7 @@ async function openInput(prefer) {
 }
 
 let audioIter = null;
-pub(crate) const queued = new Set();
+const queued = new Set();
 function stopAudio() {
 	audioIter?.return?.();
 	audioIter = null;
@@ -243,7 +243,7 @@ $('start').onclick = async () => {
 	} catch (e) { msg('error: ' + e); }
 };
 
-pub(crate) const fsBtn = $('fs');
+const fsBtn = $('fs');
 document.onfullscreenchange = () => {
 	fsBtn.textContent = document.fullscreenElement ? '✕' : '⛶';
 	fsBtn.title = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';

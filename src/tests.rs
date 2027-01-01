@@ -2,6 +2,13 @@
     use crate::ebml::testmkv;
 
     #[test]
+    fn embedded_player_script_is_plain_js() {
+        // The player HTML lives in a Rust raw string; a refactor once injected
+        // Rust tokens into it and broke the page with a JS syntax error.
+        assert!(!WEB_PLAYER_HTML.contains("pub(crate)"));
+    }
+
+    #[test]
     fn gop_buf_snapshot_and_drain() {
         fn cat(snap: &[Arc<Vec<u8>>]) -> Vec<u8> {
             snap.iter().flat_map(|c| c.iter().copied()).collect()
